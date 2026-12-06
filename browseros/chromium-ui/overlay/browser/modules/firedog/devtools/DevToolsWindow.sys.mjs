@@ -121,6 +121,7 @@ class DevToolsWindow {
     this.pageBrowser = tab.linkedBrowser;
     this.ready = false;
     this.pending = [];
+    this.flushScheduled = false;
   }
 
   get frontendWindow() {
@@ -213,14 +214,31 @@ class DevToolsWindow {
   }
 
   // Protocol messages and embedder replies, delivered the way
-  // DevToolsUIBindings delivers them.
+  // DevToolsUIBindings delivers them: in order, each in a task of its own
+  // after the front-end's current one. Handed over at once, a reply ran the
+  // front-end's listeners while it was still sending, and a batch of
+  // messages ran before the promises the earlier ones settle; the
+  // front-end's ConsoleModel then missed the console messages that
+  // Runtime.enable replays from before DevTools opened.
   dispatchToFrontend(text) {
-    const api = this.api;
-    if (!api) {
-      this.pending.push(text);
+    this.pending.push(text);
+    this.scheduleFlush();
+  }
+
+  scheduleFlush() {
+    if (this.flushScheduled || !this.api || !this.pending.length) {
       return;
     }
-    api.dispatchMessage(text);
+    this.flushScheduled = true;
+    Services.tm.dispatchToMainThread(() => {
+      this.flushScheduled = false;
+      const api = this.api;
+      if (!api) {
+        return;
+      }
+      api.dispatchMessage(this.pending.shift());
+      this.scheduleFlush();
+    });
   }
 
   ack(id, value) {
@@ -403,9 +421,7 @@ DevToolsWindow.prototype.embedder = {
   },
   loadCompleted() {
     this.ready = true;
-    for (const text of this.pending.splice(0)) {
-      this.dispatchToFrontend(text);
-    }
+    this.scheduleFlush();
     for (const action of this.onLoaded?.splice(0) ?? []) {
       action(Cu.waiveXrays(this.frontendWindow).InspectorFrontendAPI);
     }

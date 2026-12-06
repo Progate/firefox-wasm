@@ -139,6 +139,7 @@ export class Session {
   }
 
   async dispatch({ id, method, params = {} }) {
+    dump(`FDDIAG call ${this.sessionId ?? "root"} ${method}\n`);
     const reply = body => this.send({ id, ...body });
     const [domainName, methodName] = method?.split(".") ?? [];
     let domain = null;
@@ -153,7 +154,15 @@ export class Session {
       return;
     }
     try {
-      const result = await handler.call(domain, params);
+      // A method that answers at once is answered before the events of the
+      // methods sent after it, in the order Chromium handles them. Awaiting
+      // every answer put Page.getResourceTree's after the console messages
+      // Runtime.enable replays, and the front-end's ConsoleModel, which waits
+      // for the resource tree before it listens, dropped them.
+      let result = handler.call(domain, params);
+      if (typeof result?.then === "function") {
+        result = await result;
+      }
       reply({ result: result ?? {} });
     } catch (error) {
       if (error instanceof ProtocolError) {
@@ -173,6 +182,7 @@ export class Session {
 
   // Sends an event to the client.
   emit(method, params = {}) {
+    if (!/Network|Page.lifecycle|Overlay|Animation|CSS|DOM\./.test(method)) dump(`FDDIAG emit ${this.sessionId ?? "root"} ${method} ${method === "Runtime.consoleAPICalled" ? params.type : ""}\n`);
     this.send({ method, params });
   }
 

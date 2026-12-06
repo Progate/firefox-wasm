@@ -301,6 +301,22 @@ export class Runtime {
     if (!context) {
       return;
     }
+    // console.timeStamp is a mark for the Performance panel and console.time
+    // only starts a timer: V8 sends no console message for either, and React
+    // 19.2's Performance Tracks call console.timeStamp on every render, which
+    // printed "Blocking Track" and component names as log lines.
+    if (message.level === "timeStamp" || (message.level === "time" && !message.timer?.error)) {
+      return;
+    }
+    // A timer started twice or ended before it started is V8's warning.
+    if (message.timer?.error) {
+      const name = message.timer.name ?? "default";
+      const reason = message.level === "time" ? "already exists" : "does not exist";
+      this._emitConsoleAPICalled(context, message, "warning", [
+        { type: "string", value: `Timer '${name}' ${reason}` },
+      ]);
+      return;
+    }
     const type = CONSOLE_TYPES[message.level] ?? "log";
     let args;
     if (message.counter) {
@@ -327,6 +343,10 @@ export class Runtime {
         })
       );
     }
+    this._emitConsoleAPICalled(context, message, type, args);
+  }
+
+  _emitConsoleAPICalled(context, message, type, args) {
     this.session.emit("Runtime.consoleAPICalled", {
       type,
       args,
