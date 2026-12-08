@@ -96,3 +96,20 @@ pref("network.http.altsvc.enabled", false);
 pref("network.http.http3.enable", false);
 pref("network.dns.use_https_rr_as_altsvc", false);
 pref("network.dns.native_https_query", false);
+
+// Media runs in FireDog's one process: BrowserOS gives it no child processes,
+// so the processes Firefox on Linux decodes and plays media in do not exist.
+//
+// Decoders: decode in this process (the RDD process is off). With RDD on, the
+// agnostic module answers that it supports AV1 but creates its decoder only in
+// the RDD process, so an AV1 video fails to start.
+pref("media.rdd-process.enabled", false);
+// Gecko Media Plugins (OpenH264) run in their own process, and no plugin is
+// installed. With the GMP decoder module on, asking for a type no other module
+// decodes (H.264) creates the GMP service from a media thread, which waits for
+// the main thread, while the main thread waits in
+// MediaSource.isTypeSupported for that same service: FireDog stops.
+pref("media.gmp.decoder.enabled", false);
+// Sound: open cubeb here. With the sandbox on, cubeb goes through audioipc to
+// a sound server in another process and fails to open a stream.
+pref("media.cubeb.sandbox", false);
