@@ -26,8 +26,9 @@ pref("browser.tabs.inTitlebar", 1);
 // Chromium does not dim the address bar's page action icons until hovered.
 pref("browser.urlbar.showSearchTerms.enabled", false);
 
-// New tabs, new windows and Home show FireDog's blank page (firedog/newtab.html,
-// which repack.mjs puts in place of blanktab.html): the new tab page is off,
+// New tabs, new windows, Home and startup show FireDog's new tab page
+// (firedog/newtab.html, which repack.mjs puts in place of blanktab.html; at
+// startup chromium.js loads it into the first tab): the new tab page is off,
 // as Settings > Home > "Blank Page" or the NewTabPage policy turns it off, and
 // the homepage is a blank page, which HomePage.sys.mjs maps to blanktab.html.
 // Firefox Home (the newtab add-on) is not packaged (repack.mjs): its content

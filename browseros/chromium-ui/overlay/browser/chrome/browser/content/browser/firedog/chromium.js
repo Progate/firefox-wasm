@@ -16,6 +16,7 @@
 var FireDogChromium = {
   init() {
     this.removeUnusedKeys();
+    this.openNewTabPageOnStart();
     this.replayFirstLocation();
     this.addDevTools();
     this.enterDomFullscreenInProcess();
@@ -336,6 +337,151 @@ var FireDogChromium = {
     );
   },
 
+  // Chrome starts on its new tab page; FireDog's first tab would stay on the
+  // empty about:blank that browser.xhtml starts with, since the homepage is a
+  // blank page and browseros/main.cpp opens no page for one. Load the new tab
+  // page into it. When FireDog is started with an address (or a homepage of
+  // its own), main.cpp opens that in a tab after the window's load event and
+  // closes this first one, as it closes the empty tab.
+  openNewTabPageOnStart() {
+    const browser = gBrowser.selectedBrowser;
+    if (
+      gBrowser.tabs.length != 1 ||
+      browser.currentURI.spec != "about:blank" ||
+      !isBlankPageURL(HomePage.get(window))
+    ) {
+      return;
+    }
+    browser.loadURI(Services.io.newURI(BROWSER_NEW_TAB_URL), {
+      triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+    });
+  },
+
+  // FireDog's new tab page (newtab.html, shown in place of blanktab.html for
+  // new tabs, Home and startup) has no script of its own. Its search box and
+  // shortcuts are run from here, as Chrome's browser process serves its new
+  // tab page: the box names the default search engine and runs what is typed
+  // as the address bar does (an address, or a search with the default
+  // engine); the shortcuts are the sites visited most. FireDog's tabs are not
+  // remote, so the page's events reach this window.
+  serveNewTabPage() {
+    window.addEventListener(
+      "DOMContentLoaded",
+      event => {
+        const doc = event.originalTarget;
+        if (this.isNewTabPage(doc)) {
+          this.fillNewTabPage(doc).catch(console.error);
+        }
+      },
+      true
+    );
+    window.addEventListener(
+      "submit",
+      event => {
+        const form = event.originalTarget;
+        if (
+          !event.isTrusted ||
+          form.id != "firedog-search" ||
+          !this.isNewTabPage(form.ownerDocument)
+        ) {
+          return;
+        }
+        event.preventDefault();
+        const text = form.querySelector("#firedog-search-input")?.value.trim();
+        const browser = this.tabBrowserOf(form.ownerDocument);
+        if (!text || !browser) {
+          return;
+        }
+        browser.fixupAndLoadURIString(text, {
+          triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+          loadFlags:
+            Ci.nsIWebNavigation.LOAD_FLAGS_ALLOW_THIRD_PARTY_FIXUP |
+            Ci.nsIWebNavigation.LOAD_FLAGS_FIXUP_SCHEME_TYPOS,
+        });
+        browser.focus();
+      },
+      true
+    );
+  },
+
+  // Whether a document is FireDog's new tab page itself, at the top of a tab.
+  // New tabs and Home load it as about:newtab and about:home (whose
+  // documents are not the browser's principal), a blank homepage as
+  // blanktab.html. In FireDog those addresses are only ever this page: the
+  // newtab add-on is not packaged (repack.mjs). The page runs no script, so
+  // only the person submits its form.
+  isNewTabPage(doc) {
+    return (
+      doc?.nodeType == Node.DOCUMENT_NODE &&
+      ["about:newtab", "about:home", "chrome://browser/content/blanktab.html"].includes(
+        doc.documentURI
+      ) &&
+      !!this.tabBrowserOf(doc)
+    );
+  },
+
+  // The tab's <browser> whose page the document is, or null for a frame in a
+  // page and for a document outside the tabs.
+  tabBrowserOf(doc) {
+    const browser = doc.defaultView?.browsingContext?.embedderElement;
+    return browser && gBrowser.getTabForBrowser(browser) ? browser : null;
+  },
+
+  async fillNewTabPage(doc) {
+    const input = doc.getElementById("firedog-search-input");
+    const { SearchService } = ChromeUtils.importESModule(
+      "moz-src:///toolkit/components/search/SearchService.sys.mjs"
+    );
+    const engine = await SearchService.getDefault().catch(() => null);
+    const placeholder = await document.l10n.formatValue(
+      engine ? "firedog-newtab-search" : "firedog-newtab-search-without-engine",
+      { engine: engine?.name }
+    );
+    input.placeholder = placeholder;
+    input.setAttribute("aria-label", placeholder);
+
+    const { NewTabUtils } = ChromeUtils.importESModule(
+      "resource://gre/modules/NewTabUtils.sys.mjs"
+    );
+    // Any visited site, as Chrome lists a site after one visit; Firefox's
+    // own threshold waits for several.
+    const sites = await NewTabUtils.activityStreamProvider.getTopFrecentSites({
+      numItems: 8,
+      topsiteFrecency: 1,
+      includeFavicon: false,
+    });
+    const list = doc.getElementById("firedog-shortcuts");
+    for (const site of sites) {
+      let url;
+      try {
+        url = new URL(site.url);
+      } catch (error) {
+        continue;
+      }
+      if (!["http:", "https:"].includes(url.protocol)) {
+        continue;
+      }
+      const item = doc.createElement("li");
+      const link = doc.createElement("a");
+      link.className = "shortcut";
+      link.href = site.url;
+      link.title = site.title || site.url;
+      const icon = doc.createElement("span");
+      icon.className = "shortcut-icon";
+      const image = doc.createElement("img");
+      image.alt = "";
+      image.src = `page-icon:${site.url}`;
+      icon.append(image);
+      const title = doc.createElement("span");
+      title.className = "shortcut-title";
+      title.textContent = site.title || url.host;
+      link.append(icon, title);
+      item.append(link);
+      list.append(item);
+    }
+    list.hidden = !list.childElementCount;
+  },
+
   dumpLayout() {
     const selectors = [
       "#navigator-toolbox",
@@ -399,4 +545,7 @@ if (Services.prefs.getBoolPref("firedog.shell.embedded", false)) {
 // A right-click can come before the window's load event (the first tab is
 // there from the start), so this listens from the start too.
 FireDogChromium.forwardContextMenuToPage();
+// So does the first tab's page (the new tab page when FireDog starts without
+// an address).
+FireDogChromium.serveNewTabPage();
 window.addEventListener("load", () => FireDogChromium.init(), { once: true });

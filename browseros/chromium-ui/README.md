@@ -70,12 +70,18 @@ from `./mach package`'s output.
     their bytes, read when they arrive, since the windowserver deletes them at
     the next choice. Folders (`webkitdirectory`) and save dialogs are not
     offered: the host's file input chooses files only.
-  - `newtab.html` is the blank page that new tabs, new windows and Home show,
-    in Progate's design with its Ninja Wanko (`@progate/illustrations`'
-    `wanko-laptop.svg`, inline). `repack.mjs` puts it in place of Firefox's
-    `blanktab.html` with a chrome.manifest `override`, and
+  - `newtab.html` is the new tab page that new tabs, new windows, Home and
+    startup show, laid out like Chrome's: FireDog's logo, a search box and
+    shortcuts to the sites visited most. `repack.mjs` puts it in place of
+    Firefox's `blanktab.html` with a chrome.manifest `override`, and
     `firedog-chromium.js` turns the new tab page off and makes the homepage
-    blank, which is what loads `blanktab.html`.
+    blank, which is what loads `blanktab.html`. The page runs no script:
+    `chromium.js` fills in the search box's placeholder (the default search
+    engine's name) and the shortcuts (`NewTabUtils`' top sites, from any
+    visit), and runs what is typed in the box as the address bar does. It
+    also loads the page into the first tab at startup when FireDog is started
+    without an address; `browseros/main.cpp` opens no page for a blank
+    homepage, and it replaces that first tab with the page it opens.
   - `settings.css` trims Settings to what a learner needs (search engine,
     privacy, appearance, tabs and browsing, accessibility, languages), down
     to the groups and settings of Firefox's own features inside those panes;
