@@ -96,7 +96,11 @@ embedder calls Gecko's internal C++ API, which `libxul.so` does not export.
 FireDog has no LGPL code. Gecko keeps its LGPL libraries in shared libraries,
 `liblgpllibs.so` (SoundTouch) and ffvpx (`libmozavutil.so`,
 `libmozavcodec.so`); FireDog does not ship them. libxul reaches ffvpx only
-through dlopen and plays without it. `gecko.patch` gives wasm an
+through dlopen and plays without it. Audio is decoded by Gecko's own Opus,
+Vorbis and WAV decoders (`dom/media/platforms/agnostic`), which `gecko.patch`
+brings back for wasm on libopus and libvorbis in libgkcodecs; video by the
+agnostic module's VP8, VP9 (libvpx) and AV1 (dav1d) decoders. H.264, AAC, MP3
+and FLAC have no decoder. `gecko.patch` gives wasm an
 `RLBoxSoundTouch` that never calls SoundTouch, and `link.sh` takes that
 wrapper's object alone and leaves `liblgpllibs.so` out; playback-rate changes
 then shift the pitch. To check a build, list the program's function names and
@@ -110,6 +114,13 @@ BrowserOS's kernel has Linux's ALSA devices (`/dev/snd/controlC0` and
 sysroot's libasound, a library written for BrowserOS
 (`@progate/browser-system-libs`) with alsa-lib's PCM API; it has no sequencer,
 so Web MIDI is left out (`toolkit/moz.configure`, as for riscv64).
+
+Media runs in FireDog's one process. The branding prefs
+(`branding/firedog/pref/firefox-branding.js`) turn off the RDD process (the
+agnostic module creates its AV1 decoder only there), the Gecko Media Plugins
+decoder (creating its service from a media thread deadlocks with
+`MediaSource.isTypeSupported` on the main thread) and cubeb's sandbox (audioipc
+needs a sound server in another process).
 
 ## https://
 
