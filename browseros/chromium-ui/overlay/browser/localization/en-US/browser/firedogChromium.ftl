@@ -9,3 +9,8 @@ firedog-context-inspect =
 # Developer Tools in the app menu's More tools view.
 firedog-appmenu-devtools =
     .label = Developer Tools
+
+# The new tab page's search box, as Chrome's says it. $engine is the default
+# search engine's name.
+firedog-newtab-search = Search { $engine } or type a URL
+firedog-newtab-search-without-engine = Search or type a URL

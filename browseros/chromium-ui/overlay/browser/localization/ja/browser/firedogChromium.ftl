@@ -9,3 +9,8 @@ firedog-context-inspect =
 # Developer Tools in the app menu's More tools view.
 firedog-appmenu-devtools =
     .label = デベロッパー ツール
+
+# The new tab page's search box, as Chrome's says it. $engine is the default
+# search engine's name.
+firedog-newtab-search = { $engine } で検索するか、URL を入力
+firedog-newtab-search-without-engine = 検索するか、URL を入力
