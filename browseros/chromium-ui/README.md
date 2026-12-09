@@ -71,7 +71,7 @@ from `./mach package`'s output.
     the next choice. Folders (`webkitdirectory`) and save dialogs are not
     offered: the host's file input chooses files only.
   - `newtab.html` is the new tab page that new tabs, new windows, Home and
-    startup show, laid out like Chrome's: FireDog's logo, a search box and
+    startup show, laid out like Chrome's: Ninja Wanko, a search box and
     shortcuts to the sites visited most. `repack.mjs` puts it in place of
     Firefox's `blanktab.html` with a chrome.manifest `override`, and
     `firedog-chromium.js` turns the new tab page off and makes the homepage
