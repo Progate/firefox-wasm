@@ -340,21 +340,48 @@ var FireDogChromium = {
   // Chrome starts on its new tab page; FireDog's first tab would stay on the
   // empty about:blank that browser.xhtml starts with, since the homepage is a
   // blank page and browseros/main.cpp opens no page for one. Load the new tab
-  // page into it. When FireDog is started with an address (or a homepage of
-  // its own), main.cpp opens that in a tab after the window's load event and
-  // closes this first one, as it closes the empty tab.
-  openNewTabPageOnStart() {
+  // page into it when FireDog was started without an address. When it was
+  // started with one (or the homepage is a page of its own), main.cpp opens
+  // that in a tab after the window's load event and closes this first one, as
+  // it closes the empty tab; main.cpp opens nothing for an explicit
+  // about:blank, so the tab stays blank then.
+  async openNewTabPageOnStart() {
     const browser = gBrowser.selectedBrowser;
     if (
       gBrowser.tabs.length != 1 ||
       browser.currentURI.spec != "about:blank" ||
-      !isBlankPageURL(HomePage.get(window))
+      !isBlankPageURL(HomePage.get(window)) ||
+      (await this.startedWithAddress())
     ) {
+      return;
+    }
+    // Something may have opened in the tab while the arguments were read.
+    if (gBrowser.tabs.length != 1 || browser.currentURI.spec != "about:blank") {
       return;
     }
     browser.loadURI(Services.io.newURI(BROWSER_NEW_TAB_URL), {
       triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
     });
+  },
+
+  // Whether firedog-bin's arguments name a page: an argument that is not a
+  // switch (one starting with "--"), as FireDog's window (/usr/bin/firedog,
+  // which passes its arguments on) finds the address. Embedders start FireDog
+  // with switches only (--remote-debugging-pipe, --class=, --new-instance)
+  // when they have no page to open.
+  async startedWithAddress() {
+    try {
+      const bytes = await IOUtils.read("/proc/self/cmdline");
+      return new TextDecoder()
+        .decode(bytes)
+        .split("\0")
+        .slice(1, -1)
+        .some(argument => !argument.startsWith("--"));
+    } catch (e) {
+      // Without the arguments, keep the first tab as main.cpp left it.
+      console.error(e);
+      return true;
+    }
   },
 
   // FireDog's new tab page (newtab.html, shown in place of blanktab.html for
