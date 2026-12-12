@@ -1385,10 +1385,18 @@ index 43b9a90a3e..53c3e0e991 100644
    // On OSX and OpenBSD, size_t is long unsigned, uint32_t is unsigned, and
    // uint64_t is long long unsigned. Everywhere else, size_t matches either
 diff --git a/js/src/vm/PortableBaselineInterpret.cpp b/js/src/vm/PortableBaselineInterpret.cpp
-index e33137a4ba..7577b51f7b 100644
+index e33137a4ba..80e59efbc0 100644
 --- a/js/src/vm/PortableBaselineInterpret.cpp
 +++ b/js/src/vm/PortableBaselineInterpret.cpp
-@@ -129,12 +129,19 @@ static JSObject* gPBLResumeEnclosingEnv = nullptr;
+@@ -56,6 +56,7 @@
+ #include "vm/ObjectFuse.h"
+ #include "vm/Opcodes.h"
+ #include "vm/PlainObject.h"
++#include "vm/SavedFrame.h"
+ #include "vm/Shape.h"
+ #include "vm/TypeofEqOperand.h"  // TypeofEqOperand
+ #include "vm/WrapperObject.h"
+@@ -129,12 +130,19 @@ static JSObject* gPBLResumeEnclosingEnv = nullptr;
  // GECKO_WJ_EXITFPDBG=<decimal addr>: print every setter that installs the target
  // exitFP value (task #60: the zeal crash's stale exitFP is address-deterministic).
  static inline void WJExitFPDbg(int siteId, void* v) {
@@ -1408,6 +1416,54 @@ index e33137a4ba..7577b51f7b 100644
  }
  // GECKO_WJ_RESUMETRACE=<n>: trace the first n ops of the FIRST JIT-deopt-resumed
  // frame (op name + pc offset + stack top) -- diagnosing resume misexecution.
+@@ -167,6 +175,23 @@ static JS::Value gPBLUnwindExc;
+ static JS::Value gPBLUnwindExcStack;
+ static bool gPBLUnwindHaveExc = false;
+ 
++// Raise again the exception that HandleException took for a catch beyond this
++// activation, with the stack it was thrown with. The callers have no exit
++// frame (cxForLocalUseOnly), so the JitActivation's exitFP still names a frame
++// this unwind has already left. Letting setPendingException capture a new
++// stack (ShouldCaptureStack::Maybe does for a realm's first throws, and for
++// every throw while it is a debuggee) walks that frame through the reused
++// portable stack and reads past the end of memory.
++static void ReraiseUnwindException(JSContext* cx) {
++  JS::RootedValue exc(cx, gPBLUnwindExc);
++  JS::Rooted<js::SavedFrame*> stack(
++      cx, gPBLUnwindExcStack.isObject()
++              ? gPBLUnwindExcStack.toObject().maybeUnwrapIf<js::SavedFrame>()
++              : nullptr);
++  cx->setPendingException(exc, stack);
++  gPBLUnwindHaveExc = false;
++}
++
+ // Whether to compile interpreter dispatch loops using computed gotos
+ // or direct switches.
+ #if !defined(__wasi__) && !defined(TRACE_INTERP)
+@@ -9482,10 +9507,7 @@ unwind:
+     // Cross-activation: re-raise so callers across the wasm boundary see a
+     // real pending exception (see gPBLUnwindHaveExc).
+     if (gPBLUnwindHaveExc) {
+-      JSContext* rcx = ctx.frameMgr.cxForLocalUseOnly();
+-      JS::RootedValue rexc(rcx, gPBLUnwindExc);
+-      rcx->setPendingException(rexc, js::ShouldCaptureStack::Maybe);
+-      gPBLUnwindHaveExc = false;
++      ReraiseUnwindException(ctx.frameMgr.cxForLocalUseOnly());
+     }
+     return PBIResult::Unwind;
+   }
+@@ -9504,10 +9526,7 @@ unwind_error:
+   if (reinterpret_cast<uintptr_t>(ctx.stack.unwindingFP) >
+       reinterpret_cast<uintptr_t>(entryFrame) + BaselineFrame::Size()) {
+     if (gPBLUnwindHaveExc) {
+-      JSContext* rcx = ctx.frameMgr.cxForLocalUseOnly();
+-      JS::RootedValue rexc(rcx, gPBLUnwindExc);
+-      rcx->setPendingException(rexc, js::ShouldCaptureStack::Maybe);
+-      gPBLUnwindHaveExc = false;
++      ReraiseUnwindException(ctx.frameMgr.cxForLocalUseOnly());
+     }
+     return PBIResult::UnwindError;
+   }
 diff --git a/layout/generic/nsSubDocumentFrame.cpp b/layout/generic/nsSubDocumentFrame.cpp
 index aeb1d63910..d87c606db0 100644
 --- a/layout/generic/nsSubDocumentFrame.cpp
