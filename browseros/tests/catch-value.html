@@ -1,0 +1,46 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Portable Baseline exception identity</title>
+<pre id="result">Running</pre>
+<script>
+// Open in FireDog with the default engine settings. The bound calls exercise
+// the activation boundary used by React's lazy initializer during navigation.
+const result = document.getElementById("result");
+const pending = new Promise(() => {});
+const suspended = new Error("suspended");
+function read(value) {
+  if (value.status === "fulfilled") return value.value;
+  throw value;
+}
+function transfer(store, value) {
+  return read(value);
+}
+function call(lazy) {
+  return lazy.init(lazy.value);
+}
+const invoke = call.bind({});
+const lazy = {init: transfer.bind(null, {}), value: pending};
+function resolveLazy(lazy) {
+  try {
+    return invoke(lazy);
+  } catch (error) {
+    if (error === pending) throw suspended;
+    throw error;
+  }
+}
+function check() {
+  for (const count of [0, 10, 100, 1000, 3000]) {
+    pending.status = "fulfilled";
+    for (let i = 0; i < count; i++) resolveLazy(lazy);
+    pending.status = "pending";
+    try {
+      resolveLazy(lazy);
+      return "FAIL: missing throw";
+    } catch (error) {
+      if (error !== suspended) return "FAIL after " + count + " calls: " + String(error);
+    }
+  }
+  return "PASS";
+}
+result.textContent = check();
+</script>
