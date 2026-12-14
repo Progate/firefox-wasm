@@ -1420,7 +1420,7 @@ index e33137a4ba..80e59efbc0 100644
  static JS::Value gPBLUnwindExcStack;
  static bool gPBLUnwindHaveExc = false;
  
-+// Raise again the exception that HandleException took for a catch beyond this
++// Raise again the exception that HandleException took for a finally beyond this
 +// activation, with the stack it was thrown with. The callers have no exit
 +// frame (cxForLocalUseOnly), so the JitActivation's exitFP still names a frame
 +// this unwind has already left. Letting setPendingException capture a new
@@ -1440,7 +1440,25 @@ index e33137a4ba..80e59efbc0 100644
  // Whether to compile interpreter dispatch loops using computed gotos
  // or direct switches.
  #if !defined(__wasi__) && !defined(TRACE_INTERP)
-@@ -9482,10 +9507,7 @@ unwind:
+@@ -9393,12 +9418,11 @@
+       PUSH_EXIT_FRAME();
+       HandleException(&rfe);
+     }
+-    // Save the in-flight exception: if the catch target lies BEYOND this PBI
+-    // activation (cross-wasm-boundary unwind), the cross-activation return
+-    // below RE-RAISES it so every boundary (interp or PBL) propagates a real
+-    // pending exception and re-resolves the catch in its own activation.
+-    if (rfe.kind == ExceptionResumeKind::Catch ||
+-        rfe.kind == ExceptionResumeKind::Finally) {
++    // A catch leaves the original value and stack pending on the context.
++    // Baseline stores them in rfe and clears the pending exception only for
++    // finally (ProcessTryNotesBaseline in JitFrames.cpp). Re-raising the empty
++    // rfe.exception for a catch would replace the thrown value with undefined.
++    if (rfe.kind == ExceptionResumeKind::Finally) {
+       gPBLUnwindExc = rfe.exception;
+       gPBLUnwindExcStack = rfe.exceptionStack;
+       gPBLUnwindHaveExc = true;
+@@ -9482,10 +9506,7 @@ unwind:
      // Cross-activation: re-raise so callers across the wasm boundary see a
      // real pending exception (see gPBLUnwindHaveExc).
      if (gPBLUnwindHaveExc) {
@@ -1452,7 +1470,7 @@ index e33137a4ba..80e59efbc0 100644
      }
      return PBIResult::Unwind;
    }
-@@ -9504,10 +9526,7 @@ unwind_error:
+@@ -9504,10 +9525,7 @@ unwind_error:
    if (reinterpret_cast<uintptr_t>(ctx.stack.unwindingFP) >
        reinterpret_cast<uintptr_t>(entryFrame) + BaselineFrame::Size()) {
      if (gPBLUnwindHaveExc) {
