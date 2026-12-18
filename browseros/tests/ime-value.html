@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Rewrite input.value during IME composition</title>
+<!-- Serve as index.html with browser-gecko/scripts/smoke.ts. After load:
+     preedit:１;wait:1000;preedit:１２;wait:1000;commit:１２;wait:1000;commit:7
+     The full-width digits should disappear and the next input should work. -->
+<input autofocus style="font-size:40px">
+<pre>Waiting for composition</pre>
+<script>
+const field = document.querySelector("input");
+const result = document.querySelector("pre");
+let rewrites = 0;
+field.addEventListener("input", event => {
+  const digits = field.value.replace(/[^0-9]/g, "");
+  if (event.isComposing && digits !== field.value) rewrites++;
+  field.value = digits;
+  result.textContent = rewrites >= 2 && field.value === "7"
+    ? "PASS"
+    : "Composing rewrites: " + rewrites + ", value: " + field.value;
+});
+</script>
