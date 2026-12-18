@@ -274,32 +274,6 @@ std::string get_clipboard_text() {
 // input method sends it; it goes through Gecko's text input processor like a
 // native IME, so the field shows it underlined where the caret is.
 namespace {
-class CompositionCallback final : public nsITextInputProcessorCallback {
- public:
-  NS_DECL_ISUPPORTS
-  NS_IMETHOD OnNotify(nsITextInputProcessor* aProcessor,
-                      nsITextInputProcessorNotification* aNotification,
-                      bool* aSucceeded) override {
-    *aSucceeded = true;
-    nsAutoCString type;
-    aNotification->GetType(type);
-    // Gecko asks to finish the composition (focus moved, a click): keep what
-    // is shown, as a native IME does on commit, or drop it on cancel.
-    if (type.EqualsLiteral("request-to-commit")) {
-      aProcessor->CommitComposition(nullptr, 0, 0);
-    } else if (type.EqualsLiteral("request-to-cancel")) {
-      aProcessor->CancelComposition(nullptr, 0, 0);
-    }
-    return NS_OK;
-  }
-
- private:
-  ~CompositionCallback() = default;
-};
-NS_IMPL_ISUPPORTS(CompositionCallback, nsITextInputProcessorCallback)
-
-nsCOMPtr<nsITextInputProcessor> sProcessor;
-
 // The processor is chrome-only and checks that its caller is system script:
 // run in the realm of Firefox's own window (browser.xhtml).
 struct ChromeCaller {
@@ -311,6 +285,35 @@ struct ChromeCaller {
     ok = inner && jsapi.Init(inner->AsGlobal());
   }
 };
+
+class CompositionCallback final : public nsITextInputProcessorCallback {
+ public:
+  NS_DECL_ISUPPORTS
+  NS_IMETHOD OnNotify(nsITextInputProcessor* aProcessor,
+                      nsITextInputProcessorNotification* aNotification,
+                      bool* aSucceeded) override {
+    *aSucceeded = true;
+    nsAutoCString type;
+    aNotification->GetType(type);
+    const bool cancel = type.EqualsLiteral("request-to-cancel");
+    if (!cancel && !type.EqualsLiteral("request-to-commit")) return NS_OK;
+
+    // A page can trigger this synchronously by setting input.value in an
+    // input handler. Its realm is then current, even if the original preedit
+    // came from chrome. Re-enter chrome for the processor's privileged API.
+    ChromeCaller caller;
+    *aSucceeded = caller.ok && NS_SUCCEEDED(
+        cancel ? aProcessor->CancelComposition(nullptr, 0, 0)
+               : aProcessor->CommitComposition(nullptr, 0, 0));
+    return NS_OK;
+  }
+
+ private:
+  ~CompositionCallback() = default;
+};
+NS_IMPL_ISUPPORTS(CompositionCallback, nsITextInputProcessorCallback)
+
+nsCOMPtr<nsITextInputProcessor> sProcessor;
 
 // The processor, bound to the window that has the focus (the chrome document
 // for the address bar, the page's document for its fields).
