@@ -57,7 +57,8 @@ var FireDogShell = {
     });
     this.takeLocationFocus();
     window.addEventListener("mousemove", event => this.sendCursor(event), true);
-    this.send("ready");
+    // chromium.js sends "ready" once startup can no longer replace a navigation
+    // that the person requested while this window was loading.
     this.schedule();
   },
 
