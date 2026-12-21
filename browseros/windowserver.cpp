@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "windowserver.h"
 #include <arpa/inet.h>
+#ifdef __wasm_simd128__
+#  include <wasm_simd128.h>
+#endif
 #include <cctype>
 #include <cerrno>
 #include <chrono>
@@ -81,6 +84,7 @@ bool WindowServer::setFullscreen(bool on) {
 
 bool WindowServer::resize(int w, int h) {
   if (w < 1 || h < 1 || w > 8192 || h > 8192) return false;
+  haveFullFrame_ = false;
   width = w;
   height = h;
   return true;
@@ -185,30 +189,77 @@ bool WindowServer::next(std::string& line, int timeoutMs) {
   return true;
 }
 
-bool WindowServer::presentRows(const uint8_t* bgra, int top, int rows) {
+#ifdef __wasm_simd128__
+static v128_t opaqueRGBA(const uint8_t* bgra) {
+  const v128_t pixels = wasm_v128_load(bgra);
+  const v128_t rgba = wasm_i8x16_shuffle(pixels, pixels,
+      2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15);
+  return wasm_v128_or(rgba, wasm_i32x4_splat(0xff000000u));
+}
+#endif
+
+static uint32_t opaquePixel(const uint8_t* bgra) {
+  uint32_t pixel;
+  memcpy(&pixel, bgra, 4);
+  return (pixel & 0xff00u) | ((pixel >> 16) & 0xffu) | ((pixel & 0xffu) << 16) | 0xff000000u;
+}
+
+static bool unchanged(const uint8_t* bgra, const uint8_t* rgba, size_t bytes) {
+  size_t i = 0;
+#ifdef __wasm_simd128__
+  for (; i + 16 <= bytes; i += 16) {
+    if (wasm_v128_any_true(wasm_v128_xor(opaqueRGBA(bgra + i), wasm_v128_load(rgba + i)))) return false;
+  }
+#endif
+  for (; i < bytes; i += 4) {
+    uint32_t shown;
+    memcpy(&shown, rgba + i, 4);
+    if (opaquePixel(bgra + i) != shown) return false;
+  }
+  return true;
+}
+
+bool WindowServer::presentRows(const uint8_t* bgra, int top, int rows,
+                               std::unique_lock<std::mutex> sourceLock) {
   if (!bgra || surface_ < 0) return false;
   if (top < 0) { rows += top; top = 0; }
   if (top + rows > height) rows = height - top;
   if (rows <= 0) return true;
   const size_t stride = static_cast<size_t>(width) * 4;
-  const size_t size = stride * rows;
-  if (rgba_.size() < size) rgba_.resize(size);
-  // BGRA (Gecko's native 32-bit order) to the windowserver's RGBA, opaque.
-  // Done a 32-bit word at a time so the compiler can vectorize it with simd128.
-  const uint8_t* from = bgra + stride * top;
-  const size_t count = static_cast<size_t>(width) * rows;
-  for (size_t i = 0; i < count; i++) {
-    uint32_t pixel;
-    memcpy(&pixel, from + i * 4, 4);
-    pixel = (pixel & 0x0000ff00u) | ((pixel >> 16) & 0xffu) | ((pixel & 0xffu) << 16) | 0xff000000u;
-    memcpy(rgba_.data() + i * 4, &pixel, 4);
+  int bottom = top + rows;
+  // SWGL may report full damage for a blinking caret or a fixed header.
+  // Compare the ends against the last frame, keeping the middle one write.
+  if (haveFullFrame_ && sourceLock.owns_lock()) {
+    auto matches = [&](int y) {
+      return unchanged(bgra + y * stride, rgba_.data() + y * stride, stride);
+    };
+    while (top < bottom && matches(top)) top++;
+    while (bottom > top && matches(bottom - 1)) bottom--;
+    if (top == bottom) return true;
+    rows = bottom - top;
   }
+  const size_t size = stride * rows;
+  if (rgba_.size() < stride * bottom) rgba_.resize(stride * bottom);
+  const uint8_t* from = bgra + stride * top;
+  uint8_t* to = rgba_.data() + stride * top;
+  size_t i = 0;
+#ifdef __wasm_simd128__
+  for (; i + 16 <= size; i += 16) wasm_v128_store(to + i, opaqueRGBA(from + i));
+#endif
+  for (; i < size; i += 4) {
+    const uint32_t pixel = opaquePixel(from + i);
+    memcpy(to + i, &pixel, 4);
+  }
+  if (rows == height) haveFullFrame_ = true;
+  // Only the application thread uses rgba_. Let SWGL draw the next frame
+  // while the windowserver receives these rows.
+  if (sourceLock.owns_lock()) sourceLock.unlock();
   const off_t offset = static_cast<off_t>(stride * top);
   // pwrite saves the lseek round trip through the syscall bridge; a surface
   // that cannot pwrite (ENOTSUP from a file system without it) still takes
   // lseek + write.
-  if (!pwriteAll(surface_, rgba_.data(), size, offset) &&
-      (lseek(surface_, offset, SEEK_SET) != offset || !writeAll(surface_, rgba_.data(), size))) {
+  if (!pwriteAll(surface_, to, size, offset) &&
+      (lseek(surface_, offset, SEEK_SET) != offset || !writeAll(surface_, to, size))) {
     return false;
   }
   return command("commit " + std::to_string(id_) + " " + std::to_string(top) + " " + std::to_string(rows));

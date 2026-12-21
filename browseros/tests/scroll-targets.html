@@ -1,0 +1,40 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Wheel targets in a composited page</title>
+<!-- In the page, wheel down over the left box, then the right box, then
+     the background below them. Wait for the wheel transaction to expire
+     between targets. The result should be PASS, with no root scroll until
+     the last step. Wheel back to the top to check that the boxes stay put. -->
+<style>
+  body { height: 4000px; margin: 0; font: 18px sans-serif; background: repeating-linear-gradient(#fff, #def 100px) }
+  output { position: fixed; top: 16px; left: 32px }
+  section { position: fixed; top: 100px; width: 280px; height: 220px; overflow: auto; overscroll-behavior: contain }
+  section div { height: 1600px; background: repeating-linear-gradient(#fed, #fff 70px) }
+  #nested { left: 32px }
+  #blocked { left: 352px }
+</style>
+<output>Scroll the left box</output>
+<section id="nested"><div>Scroll here</div></section>
+<section id="blocked"><div>Wheel canceled here</div></section>
+<script>
+  const result = document.querySelector("output");
+  const nested = document.querySelector("#nested");
+  const blocked = document.querySelector("#blocked");
+  let canceled = false;
+  function report() {
+    if (result.textContent.startsWith("FAIL")) return;
+    if (blocked.scrollTop || (scrollY && (!nested.scrollTop || !canceled))) {
+      result.textContent = "FAIL: wrong scroll target";
+    } else if (scrollY) {
+      result.textContent = "PASS";
+    } else if (nested.scrollTop) {
+      result.textContent = canceled ? "Scroll the background" : "Scroll the right box";
+    }
+  }
+  blocked.addEventListener("wheel", event => {
+    event.preventDefault();
+    canceled = true;
+    report();
+  }, { passive: false });
+  document.addEventListener("scroll", report, true);
+</script>

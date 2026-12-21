@@ -752,6 +752,20 @@ index c2ccbc203c..ce3aa561c7 100644
    void FindFontsInDir(const nsCString& aDir, FontNameCache* aFNC)
        MOZ_REQUIRES(mLock);
  
+diff --git a/gfx/thebes/gfxPlatform.cpp b/gfx/thebes/gfxPlatform.cpp
+--- a/gfx/thebes/gfxPlatform.cpp
++++ b/gfx/thebes/gfxPlatform.cpp
+@@ -3998,7 +3998,9 @@
+   // containers because subframe displayports aren't activated -- see embed-input).
+   return getenv("GECKO_APZ") != nullptr;
+ #endif
+-#if !defined(MOZ_WIDGET_ANDROID) && !defined(MOZ_WIDGET_UIKIT)
++// BrowserOS uses an in-process WebRender compositor. APZ lets it reuse
++// scrolled tiles, even though wheel hit testing stays on the main thread.
++#if !defined(MOZ_WIDGET_ANDROID) && !defined(MOZ_WIDGET_UIKIT) && !defined(__wasm__)
+   // For XUL applications (everything but Firefox on Android)
+   // we only want to use APZ when E10S is enabled. If
+   // we ever get input events off the main thread we can consider relaxing
 diff --git a/gfx/wgpu_bindings/Cargo.toml b/gfx/wgpu_bindings/Cargo.toml
 index e56d413fdd..4ffdc6c737 100644
 --- a/gfx/wgpu_bindings/Cargo.toml

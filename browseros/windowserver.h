@@ -29,7 +29,9 @@ class WindowServer {
   // width * 4) on the window and commit only those rows. The windowserver then
   // rereads and recomposites just that band (the commit's damage) instead of
   // the whole window.
-  bool presentRows(const uint8_t* bgra, int top, int rows);
+  // If supplied, release the source lock as soon as the pixels are copied.
+  bool presentRows(const uint8_t* bgra, int top, int rows,
+                   std::unique_lock<std::mutex> sourceLock = {});
   bool resize(int width, int height);
   // Put text on the system clipboard (only while this window has the focus).
   bool setClipboard(const std::string& text);
@@ -64,4 +66,5 @@ class WindowServer {
   // RGBA rows for presentRows, kept between frames: allocating a window-sized
   // vector per frame zeroes ~10 MB at 2240x1440 before a single row is copied.
   std::vector<uint8_t> rgba_;
+  bool haveFullFrame_ = false;
 };
