@@ -52,10 +52,16 @@ class GreDirProvider final : public nsIDirectoryServiceProvider2 {
     }
     if (!strcmp(aProp, NS_APP_USER_PROFILE_50_DIR) ||
         !strcmp(aProp, NS_APP_USER_PROFILE_LOCAL_50_DIR) ||
+        !strcmp(aProp, NS_APP_PREFS_50_DIR) ||
         !strcmp(aProp, NS_APP_PROFILE_DIR_STARTUP) ||
         !strcmp(aProp, NS_APP_PROFILE_LOCAL_DIR_STARTUP)) {
       *aPersistent = true;
       return NS_NewNativeLocalFile(mProfileDir, aResult);
+    }
+    if (!strcmp(aProp, NS_APP_PREFS_50_FILE)) {
+      *aPersistent = true;
+      return NS_NewNativeLocalFile(
+          nsPrintfCString("%s/prefs.js", mProfileDir.get()), aResult);
     }
     if (!strcmp(aProp, XRE_APP_DISTRIBUTION_DIR)) {
       // $GRE/distribution, as nsXREDirProvider::GetFile resolves it.
@@ -628,6 +634,15 @@ extern "C" EMSCRIPTEN_KEEPALIVE int xul_init(const char* greDir) {
       mozilla::StartupTimeline::Record(mozilla::StartupTimeline::MAIN, now);
       printf("xul_init: recorded startup timeline\n");
       fflush(stdout);
+
+#if !defined(__EMSCRIPTEN__)
+      // BrowserOS skips XREMain. Read prefs.js and user.js before startUrl
+      // chooses the homepage and before setting our single-process prefs
+      // (InitializeUserPrefs resets any user values set so far). NS_InitXPCOM
+      // has already initialized the JS context.
+      mozilla::Preferences::InitializeUserPrefs();
+      mozilla::Preferences::FinishInitializingUserPrefs();
+#endif
 
       // Single process: no content process exists, so tabs must be non-remote
       // (a remote <browser> would have a null remoteTab and RemoteWebNavigation

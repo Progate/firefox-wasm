@@ -926,22 +926,32 @@ int main(int argc, char** argv) {
   // The window repaints whenever the refresh driver paints, so the caret can
   // blink as on other desktops (xul_init stops it for one-shot snapshots).
   mozilla::Preferences::SetInt("ui.caretBlinkTime", 530);
-  // Before browser.xhtml loads: its script starts the endpoint from these prefs.
+  // browser.xhtml starts the endpoint and chooses its UI from these prefs.
+  // These switches belong to this process. Ignore any saved values and set
+  // defaults so that they never become user preferences in prefs.js.
+  constexpr auto launch = mozilla::PrefValueKind::Default;
+  constexpr auto portPref = "firedog.devtools.remote-debugging-port";
+  constexpr auto pipePref = "firedog.devtools.remote-debugging-pipe";
+  constexpr auto originsPref = "firedog.devtools.remote-allow-origins";
+  constexpr auto embeddedPref = "firedog.shell.embedded";
+  for (const auto* name : {portPref, pipePref, originsPref, embeddedPref}) {
+    mozilla::Preferences::ClearUser(name);
+  }
   if (switches.remoteDebuggingPort > 0) {
-    mozilla::Preferences::SetInt("firedog.devtools.remote-debugging-port", switches.remoteDebuggingPort);
+    mozilla::Preferences::SetInt(portPref, switches.remoteDebuggingPort, launch);
   }
   if (switches.remoteDebuggingPipe) {
-    mozilla::Preferences::SetBool("firedog.devtools.remote-debugging-pipe", true);
+    mozilla::Preferences::SetBool(pipePref, true, launch);
     registerDevToolsPipe();
   }
   if (!switches.remoteAllowOrigins.empty()) {
-    mozilla::Preferences::SetCString("firedog.devtools.remote-allow-origins", switches.remoteAllowOrigins.c_str());
+    mozilla::Preferences::SetCString(originsPref, switches.remoteAllowOrigins.c_str(), launch);
   }
   const bool chrome = getenv("GECKO_CHROME") && *getenv("GECKO_CHROME");
   // Inside FireDog's window, which draws the tabs and the toolbar: Firefox's
   // front-end hides its own and takes commands from the window (shell.js).
   if (window.embedded()) {
-    mozilla::Preferences::SetBool("firedog.shell.embedded", true);
+    mozilla::Preferences::SetBool(embeddedPref, true, launch);
     nsCOMPtr<nsIObserverService> observers = do_GetService("@mozilla.org/observer-service;1");
     if (observers) observers->AddObserver(new ShellEventObserver(), "firedog-shell-event", false);
   }
