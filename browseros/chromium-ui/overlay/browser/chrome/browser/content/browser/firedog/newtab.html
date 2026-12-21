@@ -70,7 +70,7 @@
 
       .search-icon {
         position: absolute;
-        top: 14px;
+        top: calc(50% - 10px);
         left: 20px;
         width: 20px;
         height: 20px;
@@ -92,6 +92,25 @@
         font: inherit;
         font-size: 16px;
         appearance: none;
+      }
+
+      /* Match the launcher in short windows. Reserve the search box first,
+         then scale the illustration and gaps (48 + 120 + 28 + 32). */
+      @media (max-height: 276px) {
+        main {
+          --unit: max(0px, (100vh - 48px) / 228);
+          padding-block: calc(48 * var(--unit)) calc(32 * var(--unit));
+        }
+
+        .wanko {
+          width: calc(110 * var(--unit));
+          height: calc(120 * var(--unit));
+          margin-bottom: calc(28 * var(--unit));
+        }
+
+        input {
+          height: min(48px, 100vh);
+        }
       }
 
       input::placeholder {
