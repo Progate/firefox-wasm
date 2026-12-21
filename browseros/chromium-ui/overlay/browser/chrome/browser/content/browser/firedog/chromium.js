@@ -16,7 +16,9 @@
 var FireDogChromium = {
   init() {
     this.removeUnusedKeys();
-    this.openNewTabPageOnStart();
+    this.openNewTabPageOnStart()
+      .catch(console.error)
+      .then(newTab => window.FireDogShell?.send("ready", newTab ? "new-tab" : "page"));
     this.replayFirstLocation();
     this.addDevTools();
     this.enterDomFullscreenInProcess();
@@ -359,8 +361,31 @@ var FireDogChromium = {
     if (gBrowser.tabs.length != 1 || browser.currentURI.spec != "about:blank") {
       return;
     }
+    const loaded = window.FireDogShell && this.waitForNewTabDocument(browser);
     browser.loadURI(Services.io.newURI(BROWSER_NEW_TAB_URL), {
       triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+    });
+    return loaded;
+  },
+
+  // A queued navigation must come after the initial load. The shell already
+  // shows a working search box, so tell it to use the first frame after the
+  // local document is built, skipping browser.xhtml's empty paints.
+  waitForNewTabDocument(browser) {
+    return new Promise(resolve => {
+      const finish = loaded => {
+        clearTimeout(timeout);
+        browser.removeEventListener("DOMContentLoaded", onLoad, true);
+        resolve(loaded);
+      };
+      const onLoad = event => {
+        if (event.originalTarget == browser.contentDocument) {
+          finish(true);
+        }
+      };
+      browser.addEventListener("DOMContentLoaded", onLoad, true);
+      // A failed or interrupted load must not strand the window's commands.
+      const timeout = setTimeout(() => finish(false), 3000);
     });
   },
 

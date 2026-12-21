@@ -59,6 +59,10 @@ from `./mach package`'s output.
     and reports the tabs (titles, addresses, loading, the connection's
     security) and a request for the address bar on `firedog-shell-event`.
     It also registers `modules/firedog/FilePicker.sys.mjs`.
+    For a default launch, `chromium.js` sends `ready new-tab` when the local
+    document reaches DOMContentLoaded. The window can then send queued commands
+    and show the next frame. An explicit URL or a custom homepage gets
+    `ready page` without waiting for that page to load.
   - `modules/firedog/FilePicker.sys.mjs` is the file picker of a page's
     `<input type=file>` (`@mozilla.org/parent/filepicker;1`, which the
     headless toolkit does not provide, so a file input did nothing). As
