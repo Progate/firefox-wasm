@@ -164,6 +164,14 @@ instead of `distribution/policies.json`.
 - `main.cpp`, `windowserver.cpp`: the program's entry point and the
   windowserver client. They open the window, present frames at the desktop's
   scale and translate pointer, keyboard, IME and clipboard events into Gecko's.
+  WebRender uses APZ in process to reuse scrolled tiles. Gecko layout still
+  dispatches wheel events so nested scrollers and handlers that cancel the
+  event work even before APZ knows about a subframe (see
+  [scroll-targets.html](tests/scroll-targets.html)). The client keeps the
+  last opaque RGBA frame to trim unchanged rows from compositor damage.
+  It releases the drawing lock before writing the changed rows to the
+  surface. [present-rows.cpp](tests/present-rows.cpp) exercises this protocol
+  with a local file and pipes.
   `Element.requestFullscreen()` does not resize the window on its own: the
   headless widget asks the windowserver (`set-fullscreen`, Wayland's
   `xdg_toplevel.set_fullscreen`) and enters or leaves fullscreen when the

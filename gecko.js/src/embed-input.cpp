@@ -130,7 +130,9 @@ void do_wheel(int x, int y, double dx, double dy, int modifiers) {
     printf("do_wheel: widget AsyncPanZoomEnabled=%d\n", widget->AsyncPanZoomEnabled());
     fflush(stdout);
   }
-  if (widget->AsyncPanZoomEnabled()) {
+  // FireDog uses APZ for compositing, but routes wheels through layout. A
+  // nested scroller may not yet have a displayport in the APZ hit-test tree.
+  if (g_gpu && widget->AsyncPanZoomEnabled()) {
     nsIWidget::ContentAndAPZEventStatus st = widget->DispatchInputEvent(&ev);
     static int s_apzResN = 0;
     if (s_apzResN < 5) {
@@ -142,7 +144,7 @@ void do_wheel(int x, int y, double dx, double dy, int modifiers) {
     return;
   }
 
-  // Non-APZ (software) path: the dispatched wheel event is "consumed" by the event
+  // Layout path: the dispatched wheel event can be "consumed" by the event
   // manager (eConsumeNoDefault) but the scroll isn't applied. If the position didn't
   // move and content didn't preventDefault (e.g. a custom scroller / map), apply the
   // scroll to the root scroll frame ourselves. Use Smooth mode so the GPU compositor

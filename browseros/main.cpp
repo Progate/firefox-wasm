@@ -621,7 +621,7 @@ static bool presentComposited(WindowServer& window, Frames& frames, bool& firstF
     if (c.top >= c.bottom) return true;
     const int top = c.top, rows = c.bottom - c.top;
     c.top = c.bottom = 0;
-    if (!window.presentRows(c.pixels.data(), top, rows)) {
+    if (!window.presentRows(c.pixels.data(), top, rows, std::move(lock))) {
       perror("firedog: windowserver present");
       return false;
     }
