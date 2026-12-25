@@ -515,6 +515,42 @@ index bc17c7301d..10fa44e54e 100644
      UNIFIED_SOURCES += [
          "PosixSerialPlatformService.cpp",
      ]
+diff --git a/dom/workers/WorkerThread.cpp b/dom/workers/WorkerThread.cpp
+index 1b4e8eb2d6..e39dd72ef3 100644
+--- a/dom/workers/WorkerThread.cpp
++++ b/dom/workers/WorkerThread.cpp
+@@ -30,6 +30,12 @@ static mozilla::LazyLogModule gWorkerThread("WorkerThread");
+ #endif
+ #define LOGV(msg) MOZ_LOG(gWorkerThread, LogLevel::Verbose, msg);
+ 
++#if defined(__wasm__)
++// Tells the embedder that the thread being created runs a worker's JavaScript
++// (FireDog: browseros/webassembly.cpp).
++void (*gFireDogWorkerThreadStarting)(bool) = nullptr;
++#endif
++
+ namespace mozilla {
+ 
+ using namespace ipc;
+@@ -89,7 +95,18 @@ SafeRefPtr<WorkerThread> WorkerThread::Create(
+     const WorkerThreadFriendKey& /* aKey */) {
+   SafeRefPtr<WorkerThread> thread =
+       MakeSafeRefPtr<WorkerThread>(ConstructorKey());
++#if defined(__wasm__)
++  if (gFireDogWorkerThreadStarting) {
++    gFireDogWorkerThreadStarting(true);
++  }
++  const nsresult started = thread->Init("DOM Worker"_ns);
++  if (gFireDogWorkerThreadStarting) {
++    gFireDogWorkerThreadStarting(false);
++  }
++  if (NS_FAILED(started)) {
++#else
+   if (NS_FAILED(thread->Init("DOM Worker"_ns))) {
++#endif
+     NS_WARNING("Failed to create new thread!");
+     return nullptr;
+   }
 diff --git a/extensions/auth/nsAuthSambaNTLM.cpp b/extensions/auth/nsAuthSambaNTLM.cpp
 index c5581eb618..97a98af6bb 100644
 --- a/extensions/auth/nsAuthSambaNTLM.cpp
@@ -1372,6 +1408,36 @@ index e9ee2054b2..2d97a19389 100644
    // emscripten's mmap(PROT_NONE, MAP_ANONYMOUS) does NOT cheaply reserve address
    // space like a real OS -- it allocates and zero-fills the whole region (here
    // 2*512MiB = 1GiB for the UA sheet cache), a multi-hundred-ms memset plus a huge
+diff --git a/js/src/vm/GlobalObject.cpp b/js/src/vm/GlobalObject.cpp
+index 9d80896a3c..43710b5ffd 100644
+--- a/js/src/vm/GlobalObject.cpp
++++ b/js/src/vm/GlobalObject.cpp
+@@ -112,6 +112,13 @@ static bool IsAsyncIteratorHelpersEnabled() {
+ #endif
+ }
+ 
++#if defined(__wasm__)
++// wasm/WasmJS.cpp
++namespace js::wasm {
++bool HostWebAssemblyAvailable(JSContext* cx);
++}
++#endif
++
+ /* static */
+ bool GlobalObject::skipDeselectedConstructor(JSContext* cx, JSProtoKey key) {
+   switch (key) {
+@@ -174,6 +181,11 @@ bool GlobalObject::skipDeselectedConstructor(JSContext* cx, JSProtoKey key) {
+       return false;
+ 
+     case JSProto_WebAssembly:
++#if defined(__wasm__)
++      if (wasm::HostWebAssemblyAvailable(cx)) {
++        return false;
++      }
++#endif
+       return !wasm::HasSupport(cx);
+ 
+     case JSProto_WasmModule:
 diff --git a/js/src/vm/JSONPrinter.cpp b/js/src/vm/JSONPrinter.cpp
 index 050e985203..096efa47d5 100644
 --- a/js/src/vm/JSONPrinter.cpp
@@ -1496,6 +1562,65 @@ index e33137a4ba..80e59efbc0 100644
      }
      return PBIResult::UnwindError;
    }
+diff --git a/js/src/wasm/WasmJS.cpp b/js/src/wasm/WasmJS.cpp
+index 7f867736c9..ee327ac2f0 100644
+--- a/js/src/wasm/WasmJS.cpp
++++ b/js/src/wasm/WasmJS.cpp
+@@ -5305,6 +5305,30 @@ const JSClass js::WasmFunctionClass = {
+ // ============================================================================
+ // WebAssembly class and static methods
+ 
++#if defined(__wasm__)
++// This build has no compiler of its own. The embedder can provide WebAssembly
++// by installing its properties on the namespace object of each global that uses
++// it (FireDog: browseros/webassembly.cpp).
++namespace js::wasm {
++bool (*gHostWebAssemblyAvailable)() = nullptr;
++bool (*gInstallHostWebAssembly)(JSContext*, HandleObject) = nullptr;
++
++bool HostWebAssemblyAvailable(JSContext* cx) {
++  return cx->options().wasm() && gHostWebAssemblyAvailable &&
++         gHostWebAssemblyAvailable();
++}
++
++// Whether the Content Security Policy lets the current global compile.
++bool HostWebAssemblyAllowsCompilation(JSContext* cx, bool* allowed) {
++  JS::RootedVector<JSString*> parameterStrings(cx);
++  JS::RootedVector<Value> parameterArgs(cx);
++  return cx->isRuntimeCodeGenEnabled(
++      JS::RuntimeCode::WASM, nullptr, JS::CompilationType::Undefined,
++      parameterStrings, nullptr, parameterArgs, NullHandleValue, allowed);
++}
++}  // namespace js::wasm
++#endif
++
+ static bool WebAssembly_toSource(JSContext* cx, unsigned argc, Value* vp) {
+   CallArgs args = CallArgsFromVp(argc, vp);
+   args.rval().setString(cx->names().WebAssembly);
+@@ -7475,7 +7499,11 @@ static const JSPropertySpec WebAssembly_static_properties[] = {
+ };
+ 
+ static JSObject* CreateWebAssemblyObject(JSContext* cx, JSProtoKey key) {
++#if defined(__wasm__)
++  MOZ_RELEASE_ASSERT(HasSupport(cx) || HostWebAssemblyAvailable(cx));
++#else
+   MOZ_RELEASE_ASSERT(HasSupport(cx));
++#endif
+ 
+   RootedObject proto(cx, &cx->global()->getObjectPrototype());
+   return NewTenuredObjectWithGivenProto(cx, &WasmNamespaceObject::class_,
+@@ -7531,6 +7559,11 @@ static bool InterpJspiIdentity(JSContext* cx, unsigned argc, Value* vp) {
+ 
+ static bool WebAssemblyClassFinish(JSContext* cx, HandleObject object,
+                                    HandleObject proto) {
++#if defined(__wasm__)
++  if (!HasSupport(cx)) {
++    return gInstallHostWebAssembly(cx, object);
++  }
++#endif
+   Handle<WasmNamespaceObject*> wasm = object.as<WasmNamespaceObject>();
+ 
+   constexpr NameAndProtoKey entries[] = {
 diff --git a/layout/generic/nsSubDocumentFrame.cpp b/layout/generic/nsSubDocumentFrame.cpp
 index aeb1d63910..d87c606db0 100644
 --- a/layout/generic/nsSubDocumentFrame.cpp
