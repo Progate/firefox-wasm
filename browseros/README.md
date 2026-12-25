@@ -122,6 +122,25 @@ decoder (creating its service from a media thread deadlocks with
 `MediaSource.isTypeSupported` on the main thread) and cubeb's sandbox (audioipc
 needs a sound server in another process).
 
+## Pages' WebAssembly
+
+SpiderMonkey runs inside wasm here and cannot generate machine code, so pages'
+WebAssembly runs on the engine of the browser that runs BrowserOS. The program
+imports the functions of the namespace `firedog_webassembly`
+(`webassembly.cpp`), and `link.sh` writes the path of the interpreter that
+answers them into its `.interp` section (`set-interp.mjs`; ELF's PT_INTERP).
+The interpreter is part of `@progate/browser-gecko`, which also has the
+JavaScript that pages see as `WebAssembly`; `webassembly.cpp` asks for it the
+first time a global uses `WebAssembly`.
+
+A page's linear memory is a region of this program's own memory, so
+`memory.buffer` and the page's wasm see the same bytes without copies.
+`gecko.patch` creates the `WebAssembly` global through the hooks in
+`js/src/wasm/WasmJS.cpp` (`wasm::HasSupport` stays false) and marks the threads
+of DOM workers (`dom/workers/WorkerThread.cpp`), which need a host thread that
+answers the imports. The pref `javascript.options.wasm` and the page's Content
+Security Policy apply as in Firefox.
+
 ## https://
 
 FireDog does TLS itself, with NSS, like any Firefox. Inside BrowserOS a
@@ -160,6 +179,7 @@ instead of `distribution/policies.json`.
   `rustix` with Progate's forks at pinned commits.
 - `rust.sh`: builds Progate/rust's rustc and the target's standard library.
 - `sysroot.mjs`: lays out the world's sysroot from the npm packages.
+- `webassembly.cpp`, `set-interp.mjs`: pages' WebAssembly (above).
 - `bin/cc`, `bin/c++`: browser-cc with the world's sysroot.
 - `main.cpp`, `windowserver.cpp`: the program's entry point and the
   windowserver client. They open the window, present frames at the desktop's

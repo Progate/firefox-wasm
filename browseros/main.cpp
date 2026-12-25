@@ -888,6 +888,9 @@ static Switches parseSwitches(int argc, char** argv) {
   return switches;
 }
 
+// webassembly.cpp
+void InstallHostWebAssembly();
+
 int main(int argc, char** argv) {
   if (argc > 1 && strcmp(argv[1], "--help") == 0) {
     puts("usage: firedog [--remote-debugging-port=PORT | --remote-debugging-pipe] [--remote-allow-origins=ORIGINS]\n"
@@ -911,6 +914,7 @@ int main(int argc, char** argv) {
   WindowServer window;
   if (!window.open(1120 * scale, 720 * scale, switches.windowClass)) { perror("firedog: windowserver"); return 1; }
   g_window.store(&window);
+  InstallHostWebAssembly();
   int result = xul_init(gre);
   if (result) { fprintf(stderr, "firedog: XPCOM initialization failed: %x\n", result); return 1; }
   mozilla::Preferences::SetCString("layout.css.devPixelsPerPx", nsPrintfCString("%d", scale));

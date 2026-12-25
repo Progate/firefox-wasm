@@ -51,7 +51,7 @@ for src in embed-init embed-browser embed-paint embed-input embed-mirror; do
   "${CXX[@]}" "${CXXFLAGS[@]}" -c "$HERE/gecko.js/src/$src.cpp" -o "$BUILD/$src.o"
   OBJS+=("$BUILD/$src.o")
 done
-for src in main windowserver devtools-pipe; do
+for src in main windowserver devtools-pipe webassembly; do
   "${CXX[@]}" "${CXXFLAGS[@]}" -c "$HERE/browseros/$src.cpp" -o "$BUILD/$src.o"
   OBJS+=("$BUILD/$src.o")
 done
@@ -94,4 +94,8 @@ mapfile -t OS_LIBS < <(libs "$LIBXUL" OS_LIBS; libs "$APP" OS_LIBS)
   -Wl,-rpath,'$ORIGIN' -Wl,--export=__tls_base \
   -Wl,-z,stack-size=16777216 -Wl,--strip-debug -Wl,--error-limit=0 \
   -o "$OUT"
+# Pages' WebAssembly runs on the engine of the outer browser (webassembly.cpp).
+# The interpreter of @progate/browser-gecko answers those imports; its path is
+# src/program-path.ts there.
+node "$HERE/browseros/set-interp.mjs" "$OUT" /usr/lib/firedog/webassembly
 ls -la "$OUT"
