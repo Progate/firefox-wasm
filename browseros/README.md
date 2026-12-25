@@ -53,6 +53,14 @@ do not fit.
 # The world's sysroot from the npm packages (npm pack, then tar -xzf into
 # /work/packages/<name>), and the Linux UAPI headers on top.
 node /port/browseros/sysroot.mjs /work/sysroot /work/packages
+# Ubuntu's headers, keeping the world's own; asm/ gets the asm-generic ones
+# (the host's asm/ is for a 64-bit CPU).
+(cd /work/sysroot/usr/include
+ cp -rn /usr/include/linux /usr/include/asm-generic /usr/include/misc .
+ cp /usr/include/linux/{types,posix_types,stddef}.h linux/
+ for header in asm-generic/*.h; do
+   [ -e "asm/${header##*/}" ] || echo "#include <$header>" > "asm/${header##*/}"
+ done)
 export BROWSEROS_SYSROOT=/work/sysroot
 export BROWSER_LD=/packages/packages/browser-ld
 export WASI_SDK_PATH=/opt/wasi-sdk
